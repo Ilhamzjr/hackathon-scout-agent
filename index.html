@@ -114,7 +114,7 @@ async function fetchModel(messages) {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-    body: JSON.stringify({ model: MODEL, messages, temperature: 0.4, max_tokens: 1500 })
+    body: JSON.stringify({ model: MODEL, messages, temperature: 0.4, max_tokens: 2500 })
   });
   if (!res.ok) throw new Error("OpenRouter HTTP " + res.status);
   const data = await res.json();
@@ -143,11 +143,11 @@ async function chat(label, messages) {
     }
   }, async span => {
     let result = null, waits = 0, lastErr = null;
-    for (let attempt = 1; attempt <= 2 && !result; attempt++) {
+    for (let attempt = 1; attempt <= 3 && !result; attempt++) {
       try { result = await fetchModel(messages); }
       catch (err) {
         lastErr = err;
-        if (attempt < 2 && !/API key/.test(String(err.message))) {
+        if (attempt < 3 && !/API key/.test(String(err.message))) {
           waits++;
           Sentry.logger?.warn("model rate limited, backing off", { label, error: String(err) });
           step("model call failed", label + " · " + err.message + " · retrying once", "warn");
@@ -296,7 +296,7 @@ async function runAgent() {
     }
 
     if (![hn, github, dev].some(r => Array.isArray(r) && r.length)) { step("all tools empty", "planner queries were too narrow — retrying with broad queries", "warn"); [hn, github, dev] = await Promise.all([executeTool("search_hacker_news", { query: "hackathon" }, () => tools.search_hacker_news("hackathon")), executeTool("search_github_repos", { query: "hackathon agent" }, () => tools.search_github_repos("hackathon agent")), executeTool("search_dev_articles", { tag: "hackathon" }, () => tools.search_dev_articles("hackathon"))]); } // 4) Synthesize, grounded only in tool evidence.
-    const evidence = trunc(JSON.stringify({ hacker_news: hn, github, dev }, null, 1), 7000);
+    const evidence = trunc(JSON.stringify({ hacker_news: hn, github, dev }, null, 1), 3500);
     const answer = await chat("synthesizer", [
       { role: "system", content: "You are Hackathon Scout. Rank opportunities for a solo builder with a $0 budget. Use ONLY the evidence provided. Never invent prizes, deadlines or eligibility: if the evidence does not state them, write 'verify on the linked page'. Use markdown: a short intro, then a numbered list of up to 5 picks. Each pick: bold name with its source link, why it fits, the zero-cost path to enter, and one risk. End with a 'Do first today' line." },
       { role: "user", content: "Goal: " + goal + "\nSkills: " + skills + "\nCriteria: " + (plan.criteria || []).join(", ") + "\nEvidence:\n" + evidence }
