@@ -114,7 +114,7 @@ async function fetchModel(messages) {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-    body: JSON.stringify({ model: MODEL, messages, temperature: 0.4 })
+    body: JSON.stringify({ model: MODEL, messages, temperature: 0.4, max_tokens: 1500 })
   });
   if (!res.ok) throw new Error("OpenRouter HTTP " + res.status);
   const data = await res.json();
@@ -147,11 +147,11 @@ async function chat(label, messages) {
       try { result = await fetchModel(messages); }
       catch (err) {
         lastErr = err;
-        if (attempt < 2 && /429|rate/i.test(String(err.message))) {
+        if (attempt < 2 && !/API key/.test(String(err.message))) {
           waits++;
           Sentry.logger?.warn("model rate limited, backing off", { label, error: String(err) });
-          step("model rate limited", label + " · waiting 15s before retry (free-tier limit)", "warn");
-          await sleep(15000);
+          step("model call failed", label + " · " + err.message + " · retrying once", "warn");
+          await sleep(5000);
         } else break;
       }
     }
