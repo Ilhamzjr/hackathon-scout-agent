@@ -53,6 +53,7 @@ footer{color:var(--muted);font-size:13px;margin-top:26px;line-height:1.6}footer 
 <div class="stat"><b id="sTime">—</b><span>duration</span></div>
 </div>
 <p class="mono" id="traceId">trace id will appear here after a run</p>
+<p class="sub" style="font-size:13px">Heads up: the free anonymous model endpoint allows about one reply per 45 seconds, so a full run can take a couple of minutes. The agent backs off and retries — and you can see that wait inside the chat span in Sentry.</p>
 </section>
 <section class="card">
 <h2 style="margin-top:0">Live agent timeline</h2>
@@ -71,16 +72,17 @@ import * as Sentry from "https://esm.sh/@sentry/browser@11.28.0";
 Sentry.init({
   dsn: "https://522f88b1c5840963320652f333b2c18a@o4512613021515776.ingest.us.sentry.io/4512628292780032",
   environment: "production",
-  release: "hackathon-scout-agent@1.0.0",
+  release: "hackathon-scout-agent@1.1.0",
   tracesSampleRate: 1.0,
   enableLogs: true,
   sendDefaultPii: false
 });
 
-const MODEL = "openai";
+const MODEL = "openai-fast";
 const $ = id => document.getElementById(id);
 const stats = { model: 0, tool: 0, tokens: 0 };
 let runStart = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function step(title, detail, kind = "") {
   const el = document.createElement("div");
@@ -100,7 +102,23 @@ function paintStats() {
 const estTokens = s => Math.max(1, Math.ceil((s || "").length / 4));
 const trunc = (s, n = 4000) => (s && s.length > n ? s.slice(0, n) + "…[truncated]" : s || "");
 
+async function fetchModel(messages) {
+  const res = await fetch("https://text.pollinations.ai/openai", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: MODEL, messages })
+  });
+  if (!res.ok) throw new Error("model endpoint HTTP " + res.status);
+  const data = await res.json();
+  const content = data.choices?.[0]?.message?.content || "";
+  if (!content) throw new Error("empty model response");
+  return { content, usage: data.usage || null, responseModel: data.model || MODEL };
+}
+
 // One model call = one gen_ai.chat span, manually instrumented per Sentry docs.
+// The free anonymous endpoint allows ~1 reply / 45s, so rate-limit responses
+// are retried with backoff inside the same span: the wait is visible as span
+// latency, tagged with app.chat.rate_limit_waits.
 async function chat(label, messages) {
   stats.model++; paintStats();
   const started = performance.now();
@@ -117,28 +135,29 @@ async function chat(label, messages) {
       "app.chat.label": label
     }
   }, async span => {
-    let content = "", usage = null, responseModel = MODEL, fallback = false;
-    try {
-      const res = await fetch("https://text.pollinations.ai/openai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: MODEL, messages })
-      });
-      if (!res.ok) throw new Error("model endpoint HTTP " + res.status);
-      const data = await res.json();
-      content = data.choices?.[0]?.message?.content || "";
-      usage = data.usage || null;
-      responseModel = data.model || MODEL;
-      if (!content) throw new Error("empty model response");
-    } catch (err) {
-      // Recovery path: free GET endpoint. Still inside the same chat span.
-      fallback = true;
-      Sentry.logger?.warn("chat fallback to GET endpoint", { label, error: String(err) });
-      const prompt = messages.map(m => m.role + ": " + m.content).join("\n\n");
-      const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + MODEL);
-      if (!res.ok) throw err;
-      content = await res.text();
+    let result = null, fallback = false, waits = 0, lastErr = null;
+    for (let attempt = 1; attempt <= 3 && !result; attempt++) {
+      try { result = await fetchModel(messages); }
+      catch (err) {
+        lastErr = err;
+        if (attempt < 3) {
+          waits++;
+          Sentry.logger?.warn("model rate limited, backing off", { label, attempt, error: String(err) });
+          step("model rate limited", label + " · waiting 46s before retry " + (attempt + 1) + " (free-tier limit)", "warn");
+          await sleep(46000);
+        }
+      }
     }
+    if (!result) {
+      // Last resort: free GET endpoint, still inside the same chat span.
+      fallback = true;
+      Sentry.logger?.warn("chat fallback to GET endpoint", { label, error: String(lastErr) });
+      const prompt = messages.map(m => m.content).join("\n\n");
+      const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(trunc(prompt, 6000)) + "?model=" + MODEL);
+      if (!res.ok) throw lastErr;
+      result = { content: await res.text(), usage: null, responseModel: MODEL };
+    }
+    const { content, usage, responseModel } = result;
     const inTok = usage?.prompt_tokens ?? estTokens(JSON.stringify(messages));
     const outTok = usage?.completion_tokens ?? estTokens(content);
     stats.tokens += inTok + outTok; paintStats();
@@ -150,10 +169,11 @@ async function chat(label, messages) {
       "gen_ai.usage.output_tokens": outTok,
       "gen_ai.usage.total_tokens": inTok + outTok,
       "app.token_usage_source": usage ? "provider" : "estimated",
-      "app.chat.fallback": fallback
+      "app.chat.fallback": fallback,
+      "app.chat.rate_limit_waits": waits
     });
-    step("chat done", label + " · " + (inTok + outTok) + " tokens" + (usage ? " (provider)" : " (estimated)") + (fallback ? " · via fallback" : ""), "ok");
-    Sentry.logger?.info("chat completed", { label, tokens: inTok + outTok, ms: Math.round(performance.now() - started) });
+    step("chat done", label + " · " + (inTok + outTok) + " tokens" + (usage ? " (provider)" : " (estimated)") + (waits ? " · " + waits + " rate-limit wait(s)" : "") + (fallback ? " · via fallback" : ""), "ok");
+    Sentry.logger?.info("chat completed", { label, tokens: inTok + outTok, waits, ms: Math.round(performance.now() - started) });
     return content;
   });
 }
@@ -242,7 +262,7 @@ async function runAgent() {
     attributes: {
       "gen_ai.operation.name": "invoke_agent",
       "gen_ai.agent.name": "Hackathon Scout",
-      "gen_ai.agent.version": "1.0.0",
+      "gen_ai.agent.version": "1.1.0",
       "gen_ai.conversation.id": conversationId,
       "gen_ai.input.messages": JSON.stringify([{ role: "user", content: goal }]),
       "app.budget_usd": 0,
@@ -255,7 +275,7 @@ async function runAgent() {
 
     // 1) Plan
     const planRaw = await chat("planner", [
-      { role: "system", content: "You plan searches for a hackathon-scouting agent. Reply with ONLY compact JSON, no markdown fences: {\"hn_query\":string,\"github_query\":string,\"dev_tag\":string,\"criteria\":[string,string,string]}" },
+      { role: "system", content: "You plan searches for a hackathon-scouting agent. Answer as a JSON object with keys hn_query, github_query, dev_tag and criteria (a list of 3 short strings). No markdown fences, no commentary." },
       { role: "user", content: "Goal: " + goal + " Skills: " + skills + " Budget: $0. Queries should surface current, free-to-enter, online hackathons and challenges." }
     ]);
     let plan = { hn_query: "hackathon prize", github_query: "hackathon agent", dev_tag: "hackathon", criteria: ["free to enter", "online", "solo friendly"] };
