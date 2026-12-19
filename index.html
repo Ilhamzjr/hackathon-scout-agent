@@ -48,8 +48,8 @@ footer{color:var(--muted);font-size:13px;margin-top:26px;line-height:1.6}footer 
 <input type="password" id="apikey" placeholder="sk-or-…" autocomplete="off">
 <p class="sub" style="font-size:13px">Get a free key at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a>. Your key is stored only in this browser's localStorage and sent only to openrouter.ai — never to Sentry, never to this site's repo. I tried a no-key endpoint first; its anonymous tier rejected agent prompts, which is exactly the kind of failure the traces below make visible.</p>
 <label class="check"><input type="checkbox" id="chaos" checked><span><b>Simulate a tool failure.</b> The first GitHub call hits a broken endpoint on purpose, so the trace shows an error span and the agent's recovery retry — the exact thing Agent Tracing is for.</span></label>
-<button id="run">Run agent</button>
-<div class="stats">
+<button id="connect" type="button" style="background:#0d1226;border:1px solid var(--line)">Connect OpenRouter (free, no key to paste)</button><button id="run">Run agent</button><button id="run">Run agent</button><button id="run">Run agent</button>
+<button id="run">Run agent</button><div class="stats">
 <div class="stat"><b id="sModel">0</b><span>model calls</span></div>
 <div class="stat"><b id="sTool">0</b><span>tool calls</span></div>
 <div class="stat"><b id="sTok">0</b><span>tokens</span></div>
@@ -88,7 +88,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Restore the visitor's own key from localStorage (never leaves the browser
 // except as an Authorization header to OpenRouter).
-$("apikey").value = localStorage.getItem("openrouter_api_key") || "";
+$("connect").addEventListener("click", () => { location.href = "https://openrouter.ai/auth?callback_url=" + encodeURIComponent(location.origin + location.pathname); }); (async () => { const code = new URLSearchParams(location.search).get("code"); if (!code) return; history.replaceState({}, "", location.pathname); try { const r = await fetch("https://openrouter.ai/api/v1/auth/keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) }); const d = await r.json(); if (d.key) { localStorage.setItem("openrouter_api_key", d.key); $("apikey").value = d.key; $("connect").textContent = "OpenRouter connected ✓"; } } catch (e) { Sentry.captureException(e); } })(); $("apikey").value = localStorage.getItem("openrouter_api_key") || "";
 $("apikey").addEventListener("change", e => localStorage.setItem("openrouter_api_key", e.target.value.trim()));
 
 function step(title, detail, kind = "") {
