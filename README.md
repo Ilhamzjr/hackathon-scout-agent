@@ -20,22 +20,20 @@ Manual instrumentation following Sentry's agent-tracing span schema:
 | Span | `op` | Key attributes |
 | --- | --- | --- |
 | `invoke_agent Hackathon Scout` | `gen_ai.invoke_agent` | `gen_ai.agent.name`, `gen_ai.agent.version`, `gen_ai.conversation.id`, input/output messages |
-| `chat openai` (planner, synthesizer) | `gen_ai.chat` | `gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, finish reasons |
+| `chat llama-3.3-70b-versatile` (planner, synthesizer) | `gen_ai.chat` | `gen_ai.system`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, finish reasons |
 | `execute_tool search_*` | `gen_ai.execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, `gen_ai.tool.output`, error status on failure |
 
-Plus Sentry Logs for chat completions, tool failures, and fallbacks.
-
-Token counts use provider usage when the endpoint returns it; otherwise a disclosed chars/4 estimate, tagged `app.token_usage_source=estimated` on the span so the trace never lies about where the number came from.
+Plus Sentry Logs for chat completions, tool failures, and rate-limit backoffs. Token counts come from the provider's usage response.
 
 ## The $0 stack
 
 - Hosting: GitHub Pages
-- Model: Pollinations free endpoint (no API key)
+- Model: Groq free tier (`llama-3.3-70b-versatile`), bring your own key — it stays in your browser's localStorage and is sent only to `api.groq.com`
 - Tools: public Hacker News, GitHub, and DEV APIs
 - Observability: Sentry free Developer plan, `@sentry/browser` via CDN
 
-Everything is one static `index.html`. No build step, no server, no keys to leak.
+Everything is one static `index.html`. No build step, no server, no keys in the repo. (First attempt used a no-key model endpoint; its anonymous tier rejected agent prompts — the failed traces are part of the story in the DEV post.)
 
 ## Run it yourself
 
-Open `index.html` in a browser, or fork this repo and enable GitHub Pages. Swap the DSN in `Sentry.init` for your own project's DSN to send traces to your Sentry org.
+Open the live demo, paste a free Groq key from https://console.groq.com/keys, and press **Run agent**. Or fork this repo, enable GitHub Pages, and swap the DSN in `Sentry.init` for your own project's DSN to send traces to your Sentry org.
