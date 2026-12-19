@@ -48,7 +48,7 @@ footer{color:var(--muted);font-size:13px;margin-top:26px;line-height:1.6}footer 
 <input type="password" id="apikey" placeholder="sk-or-…" autocomplete="off">
 <p class="sub" style="font-size:13px">Get a free key at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a>. Your key is stored only in this browser's localStorage and sent only to openrouter.ai — never to Sentry, never to this site's repo. I tried a no-key endpoint first; its anonymous tier rejected agent prompts, which is exactly the kind of failure the traces below make visible.</p>
 <label class="check"><input type="checkbox" id="chaos" checked><span><b>Simulate a tool failure.</b> The first GitHub call hits a broken endpoint on purpose, so the trace shows an error span and the agent's recovery retry — the exact thing Agent Tracing is for.</span></label>
-<button id="connect" type="button" style="background:#0d1226;border:1px solid var(--line)">Connect OpenRouter (free, no key to paste)</button><button id="run">Run agent</button><button id="run">Run agent</button><button id="run">Run agent</button>
+<button id="connect" type="button" style="background:#0d1226;border:1px solid var(--line)">Connect OpenRouter (free, no key to paste)</button><button id="run">Run agent</button>
 <button id="run">Run agent</button><div class="stats">
 <div class="stat"><b id="sModel">0</b><span>model calls</span></div>
 <div class="stat"><b id="sTool">0</b><span>tool calls</span></div>
