@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hackathon Scout — a zero-budget AI agent traced with Sentry</title>
+<meta name="description" content="An AI agent that scouts zero-budget hackathons. Every model call, tool call, token count and failure is traced in Sentry Agent Tracing.">
+<style>
+:root{--bg:#0b0e1a;--card:#141a30;--line:#263056;--text:#e8ecff;--muted:#9aa7d0;--accent:#7c6cff;--accent2:#2dd4bf;--err:#fb7185;--warn:#fbbf24}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 500px at 80% -10%,#2a2560 0,transparent 60%),var(--bg);color:var(--text)}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 20px 80px}
+.badge{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--accent2);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:44px;line-height:1.05;margin:14px 0 10px}h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);max-width:720px;line-height:1.6}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px}@media(max-width:820px){.grid{grid-template-columns:1fr}h1{font-size:34px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+input[type=text],textarea{width:100%;background:#0d1226;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font:inherit}
+textarea{min-height:74px;resize:vertical}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:16px;color:var(--muted);font-size:14px;line-height:1.45}
+button{margin-top:18px;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(90deg,var(--accent),#5b8cff);color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+.step{display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.dot{width:11px;height:11px;border-radius:50%;margin-top:4px;background:var(--accent);flex:none}
+.step.ok .dot{background:var(--accent2)}.step.err .dot{background:var(--err)}.step.warn .dot{background:var(--warn)}
+.step small{display:block;color:var(--muted);margin-top:2px;line-height:1.45;word-break:break-word}
+.step time{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}@media(max-width:820px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:#0d1226;border:1px solid var(--line);border-radius:12px;padding:14px}.stat b{font-size:22px;display:block}.stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+#result{line-height:1.65}#result a{color:var(--accent2)}#result h2,#result h3{margin:18px 0 6px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;word-break:break-all;color:var(--muted)}
+footer{color:var(--muted);font-size:13px;margin-top:26px;line-height:1.6}footer a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<span class="badge">Sentry Agent Tracing Challenge</span>
+<h1>Hackathon Scout<br><span>zero budget in, shortlist out.</span></h1>
+<p class="sub">An AI agent that plans a search, calls live tools (Hacker News, GitHub, DEV), recovers when a tool fails, and ranks hackathon opportunities you can enter with <b>$0</b>. Every step — <b>invoke_agent, chat, execute_tool</b>, token usage, latency and errors — is traced in Sentry.</p>
+<div class="grid">
+<section class="card">
+<h2 style="margin-top:0">Run the agent</h2>
+<label for="goal">Goal</label>
+<textarea id="goal">Find hackathons I can enter this month with zero budget, solo, from Indonesia, and actually finish.</textarea>
+<label for="skills">My skills</label>
+<input type="text" id="skills" value="JavaScript, Python, AI agents, building in public">
+<label class="check"><input type="checkbox" id="chaos" checked><span><b>Simulate a tool failure.</b> The first GitHub call hits a broken endpoint on purpose, so the trace shows an error span and the agent's recovery retry — the exact thing Agent Tracing is for.</span></label>
+<button id="run">Run agent</button>
+<div class="stats">
+<div class="stat"><b id="sModel">0</b><span>model calls</span></div>
+<div class="stat"><b id="sTool">0</b><span>tool calls</span></div>
+<div class="stat"><b id="sTok">0</b><span>tokens</span></div>
+<div class="stat"><b id="sTime">—</b><span>duration</span></div>
+</div>
+<p class="mono" id="traceId">trace id will appear here after a run</p>
+</section>
+<section class="card">
+<h2 style="margin-top:0">Live agent timeline</h2>
+<div id="timeline"><p class="sub">Idle. Press “Run agent” and watch each span start and finish — this mirrors the waterfall you will see in Sentry.</p></div>
+</section>
+</div>
+<section class="card" style="margin-top:18px">
+<h2 style="margin-top:0">Agent shortlist</h2>
+<div id="result"><p class="sub">No run yet.</p></div>
+</section>
+<footer>Built with $0: GitHub Pages hosting, Pollinations free model endpoint, public Hacker News / GitHub / DEV APIs, and Sentry's free Developer plan. Token counts use provider usage when returned, otherwise a disclosed chars/4 estimate tagged <span class="mono">app.token_usage_source=estimated</span> on the span. Source: <a href="https://github.com/Ilhamzjr/hackathon-scout-agent">github.com/Ilhamzjr/hackathon-scout-agent</a></footer>
+</div>
+<script type="module">
+import * as Sentry from "https://esm.sh/@sentry/browser@11.28.0";
+
+Sentry.init({
+  dsn: "https://522f88b1c5840963320652f333b2c18a@o4512613021515776.ingest.us.sentry.io/4512628292780032",
+  environment: "production",
+  release: "hackathon-scout-agent@1.0.0",
+  tracesSampleRate: 1.0,
+  enableLogs: true,
+  sendDefaultPii: false
+});
+
+const MODEL = "openai";
+const $ = id => document.getElementById(id);
+const stats = { model: 0, tool: 0, tokens: 0 };
+let runStart = 0;
+
+function step(title, detail, kind = "") {
+  const el = document.createElement("div");
+  el.className = "step " + kind;
+  const secs = runStart ? ((performance.now() - runStart) / 1000).toFixed(1) + "s" : "";
+  el.innerHTML = "<span class='dot'></span><div><b></b><small></small></div><time></time>";
+  el.querySelector("b").textContent = title;
+  el.querySelector("small").textContent = detail || "";
+  el.querySelector("time").textContent = secs;
+  $("timeline").appendChild(el);
+}
+function paintStats() {
+  $("sModel").textContent = stats.model;
+  $("sTool").textContent = stats.tool;
+  $("sTok").textContent = stats.tokens.toLocaleString();
+}
+const estTokens = s => Math.max(1, Math.ceil((s || "").length / 4));
+const trunc = (s, n = 4000) => (s && s.length > n ? s.slice(0, n) + "…[truncated]" : s || "");
+
+// One model call = one gen_ai.chat span, manually instrumented per Sentry docs.
+async function chat(label, messages) {
+  stats.model++; paintStats();
+  const started = performance.now();
+  step("chat " + MODEL, label);
+  return Sentry.startSpan({
+    name: "chat " + MODEL,
+    op: "gen_ai.chat",
+    attributes: {
+      "gen_ai.operation.name": "chat",
+      "gen_ai.system": "pollinations.ai",
+      "gen_ai.request.model": MODEL,
+      "gen_ai.agent.name": "Hackathon Scout",
+      "gen_ai.input.messages": JSON.stringify(messages),
+      "app.chat.label": label
+    }
+  }, async span => {
+    let content = "", usage = null, responseModel = MODEL, fallback = false;
+    try {
+      const res = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: MODEL, messages })
+      });
+      if (!res.ok) throw new Error("model endpoint HTTP " + res.status);
+      const data = await res.json();
+      content = data.choices?.[0]?.message?.content || "";
+      usage = data.usage || null;
+      responseModel = data.model || MODEL;
+      if (!content) throw new Error("empty model response");
+    } catch (err) {
+      // Recovery path: free GET endpoint. Still inside the same chat span.
+      fallback = true;
+      Sentry.logger?.warn("chat fallback to GET endpoint", { label, error: String(err) });
+      const prompt = messages.map(m => m.role + ": " + m.content).join("\n\n");
+      const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + MODEL);
+      if (!res.ok) throw err;
+      content = await res.text();
+    }
+    const inTok = usage?.prompt_tokens ?? estTokens(JSON.stringify(messages));
+    const outTok = usage?.completion_tokens ?? estTokens(content);
+    stats.tokens += inTok + outTok; paintStats();
+    span.setAttributes({
+      "gen_ai.response.model": responseModel,
+      "gen_ai.response.finish_reasons": ["stop"],
+      "gen_ai.output.messages": JSON.stringify([{ role: "assistant", content: trunc(content, 2000) }]),
+      "gen_ai.usage.input_tokens": inTok,
+      "gen_ai.usage.output_tokens": outTok,
+      "gen_ai.usage.total_tokens": inTok + outTok,
+      "app.token_usage_source": usage ? "provider" : "estimated",
+      "app.chat.fallback": fallback
+    });
+    step("chat done", label + " · " + (inTok + outTok) + " tokens" + (usage ? " (provider)" : " (estimated)") + (fallback ? " · via fallback" : ""), "ok");
+    Sentry.logger?.info("chat completed", { label, tokens: inTok + outTok, ms: Math.round(performance.now() - started) });
+    return content;
+  });
+}
+
+// One tool call = one gen_ai.execute_tool span. Failures are recorded on the
+// span and returned to the agent instead of crashing the run.
+async function executeTool(name, args, fn) {
+  stats.tool++; paintStats();
+  step("execute_tool " + name, JSON.stringify(args));
+  return Sentry.startSpan({
+    name: "execute_tool " + name,
+    op: "gen_ai.execute_tool",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": name,
+      "gen_ai.tool.type": "function",
+      "gen_ai.tool.call.id": "call_" + Math.random().toString(36).slice(2, 10),
+      "gen_ai.tool.call.arguments": JSON.stringify(args),
+      "gen_ai.agent.name": "Hackathon Scout"
+    }
+  }, async span => {
+    try {
+      const result = await fn();
+      span.setAttributes({
+        "gen_ai.tool.output": trunc(JSON.stringify(result), 3000),
+        "app.tool.result_count": Array.isArray(result) ? result.length : 1
+      });
+      step(name + " done", (Array.isArray(result) ? result.length + " results" : "ok"), "ok");
+      return result;
+    } catch (err) {
+      span.setStatus({ code: 2, message: String(err.message || err) });
+      span.setAttributes({ "error.type": err.name || "Error", "app.tool.error": String(err.message || err) });
+      Sentry.logger?.error("tool failed", { tool: name, error: String(err) });
+      step(name + " failed", String(err.message || err) + " — agent will recover", "err");
+      return { error: String(err.message || err) };
+    }
+  });
+}
+
+async function getJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("HTTP " + res.status + " from " + new URL(url).hostname);
+  return res.json();
+}
+
+const tools = {
+  search_hacker_news: q => getJson("https://hn.algolia.com/api/v1/search?query=" + encodeURIComponent(q) + "&tags=story&hitsPerPage=6")
+    .then(d => d.hits.map(h => ({ title: h.title, url: h.url || ("https://news.ycombinator.com/item?id=" + h.objectID), points: h.points, date: h.created_at }))),
+  search_github_repos: q => getJson("https://api.github.com/search/repositories?q=" + encodeURIComponent(q) + "&sort=updated&per_page=6")
+    .then(d => d.items.map(r => ({ name: r.full_name, url: r.html_url, stars: r.stargazers_count, description: r.description, updated: r.updated_at }))),
+  search_github_repos_broken: q => getJson("https://api.github.com/search/repositories-broken?q=" + encodeURIComponent(q)),
+  search_dev_articles: tag => getJson("https://dev.to/api/articles?tag=" + encodeURIComponent(tag) + "&per_page=6")
+    .then(d => d.map(a => ({ title: a.title, url: a.url, reactions: a.positive_reactions_count, date: a.published_at })))
+};
+
+function mdToHtml(md) {
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return esc(md)
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .split(/\n{2,}/).map(block => {
+      const lines = block.split("\n").filter(Boolean);
+      if (lines.length && lines.every(l => /^[-*] /.test(l.trim())))
+        return "<ul>" + lines.map(l => "<li>" + l.trim().replace(/^[-*] /, "") + "</li>").join("") + "</ul>";
+      if (/^#{1,3} /.test(block)) return "<h3>" + block.replace(/^#{1,3} /, "") + "</h3>";
+      return "<p>" + lines.join("<br>") + "</p>";
+    }).join("");
+}
+
+async function runAgent() {
+  const goal = $("goal").value.trim();
+  const skills = $("skills").value.trim();
+  const chaos = $("chaos").checked;
+  const conversationId = "conv_" + Date.now().toString(36);
+  Sentry.setConversationId?.(conversationId);
+  Sentry.setUser({ id: "hackathon-scout-demo", username: "demo-visitor" });
+  $("timeline").innerHTML = "";
+  $("result").innerHTML = "<p class='sub'>Agent is working…</p>";
+  Object.assign(stats, { model: 0, tool: 0, tokens: 0 }); paintStats();
+  runStart = performance.now();
+  step("invoke_agent Hackathon Scout", goal);
+
+  const answer = await Sentry.startSpan({
+    name: "invoke_agent Hackathon Scout",
+    op: "gen_ai.invoke_agent",
+    attributes: {
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.name": "Hackathon Scout",
+      "gen_ai.agent.version": "1.0.0",
+      "gen_ai.conversation.id": conversationId,
+      "gen_ai.input.messages": JSON.stringify([{ role: "user", content: goal }]),
+      "app.budget_usd": 0,
+      "app.skills": skills,
+      "app.chaos_tool_failure": chaos
+    }
+  }, async rootSpan => {
+    const traceId = rootSpan.spanContext?.().traceId || "";
+    if (traceId) $("traceId").textContent = "Sentry trace id: " + traceId + " · conversation: " + conversationId;
+
+    // 1) Plan
+    const planRaw = await chat("planner", [
+      { role: "system", content: "You plan searches for a hackathon-scouting agent. Reply with ONLY compact JSON, no markdown fences: {\"hn_query\":string,\"github_query\":string,\"dev_tag\":string,\"criteria\":[string,string,string]}" },
+      { role: "user", content: "Goal: " + goal + " Skills: " + skills + " Budget: $0. Queries should surface current, free-to-enter, online hackathons and challenges." }
+    ]);
+    let plan = { hn_query: "hackathon prize", github_query: "hackathon agent", dev_tag: "hackathon", criteria: ["free to enter", "online", "solo friendly"] };
+    try { plan = { ...plan, ...JSON.parse(planRaw.replace(/```json|```/g, "").trim()) }; }
+    catch { step("planner output not JSON", "using safe default queries", "warn"); }
+    step("plan ready", JSON.stringify(plan), "ok");
+
+    // 2) Tools in parallel — overlapping spans in the waterfall.
+    const githubTool = chaos ? "search_github_repos_broken" : "search_github_repos";
+    let [hn, github, dev] = await Promise.all([
+      executeTool("search_hacker_news", { query: plan.hn_query }, () => tools.search_hacker_news(plan.hn_query)),
+      executeTool(githubTool, { query: plan.github_query }, () => tools[githubTool](plan.github_query)),
+      executeTool("search_dev_articles", { tag: plan.dev_tag }, () => tools.search_dev_articles(plan.dev_tag))
+    ]);
+
+    // 3) Recovery: a failed tool gets one retry on the healthy endpoint.
+    if (github && github.error) {
+      step("recovering", "retrying GitHub search on the healthy endpoint", "warn");
+      github = await executeTool("search_github_repos", { query: plan.github_query, retry_of: githubTool }, () => tools.search_github_repos(plan.github_query));
+    }
+
+    // 4) Synthesize, grounded only in tool evidence.
+    const evidence = trunc(JSON.stringify({ hacker_news: hn, github, dev }, null, 1), 7000);
+    const answer = await chat("synthesizer", [
+      { role: "system", content: "You are Hackathon Scout. Rank opportunities for a solo builder with a $0 budget. Use ONLY the evidence provided. Never invent prizes, deadlines or eligibility: if the evidence does not state them, write 'verify on the linked page'. Use markdown: a short intro, then a numbered list of up to 5 picks. Each pick: bold name with its source link, why it fits, the zero-cost path to enter, and one risk. End with a 'Do first today' line." },
+      { role: "user", content: "Goal: " + goal + "\nSkills: " + skills + "\nCriteria: " + (plan.criteria || []).join(", ") + "\nEvidence:\n" + evidence }
+    ]);
+
+    rootSpan.setAttributes({
+      "gen_ai.output.messages": JSON.stringify([{ role: "assistant", content: trunc(answer, 2000) }]),
+      "app.model_calls": stats.model,
+      "app.tool_calls": stats.tool,
+      "app.total_tokens": stats.tokens,
+      "app.recovered_from_tool_failure": Boolean(chaos)
+    });
+    return answer;
+  });
+
+  const secs = ((performance.now() - runStart) / 1000).toFixed(1);
+  $("sTime").textContent = secs + "s";
+  step("invoke_agent done", stats.model + " model calls · " + stats.tool + " tool calls · " + stats.tokens + " tokens · " + secs + "s — full trace is in Sentry", "ok");
+  $("result").innerHTML = mdToHtml(answer);
+  await Sentry.flush?.(3000);
+}
+
+$("run").addEventListener("click", async () => {
+  $("run").disabled = true;
+  $("run").textContent = "Agent running…";
+  try { await runAgent(); }
+  catch (err) {
+    Sentry.captureException(err);
+    step("agent failed", String(err.message || err), "err");
+    $("result").innerHTML = "<p>The run failed and the error was sent to Sentry. Try again in a moment — free endpoints rate-limit.</p>";
+  } finally {
+    $("run").disabled = false;
+    $("run").textContent = "Run agent again";
+  }
+});
+</script>
+</body>
+</html>
