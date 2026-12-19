@@ -273,7 +273,7 @@ async function runAgent() {
 
     // 1) Plan
     const planRaw = await chat("planner", [
-      { role: "system", content: "You plan searches for a hackathon-scouting agent. Answer as a JSON object with keys hn_query, github_query, dev_tag and criteria (a list of 3 short strings). No markdown fences, no commentary." },
+      { role: "system", content: "You plan searches for a hackathon-scouting agent. Answer as a JSON object with keys hn_query, github_query, dev_tag and criteria (a list of 3 short strings). No markdown fences, no commentary. hn_query and github_query must each be at most 3 common words (example: hackathon prize). dev_tag must be exactly one of: hackathon, devchallenge, ai, javascript." },
       { role: "user", content: "Goal: " + goal + " Skills: " + skills + " Budget: $0. Queries should surface current, free-to-enter, online hackathons and challenges." }
     ]);
     let plan = { hn_query: "hackathon prize", github_query: "hackathon agent", dev_tag: "hackathon", criteria: ["free to enter", "online", "solo friendly"] };
@@ -295,7 +295,7 @@ async function runAgent() {
       github = await executeTool("search_github_repos", { query: plan.github_query, retry_of: githubTool }, () => tools.search_github_repos(plan.github_query));
     }
 
-    // 4) Synthesize, grounded only in tool evidence.
+    if (![hn, github, dev].some(r => Array.isArray(r) && r.length)) { step("all tools empty", "planner queries were too narrow — retrying with broad queries", "warn"); [hn, github, dev] = await Promise.all([executeTool("search_hacker_news", { query: "hackathon" }, () => tools.search_hacker_news("hackathon")), executeTool("search_github_repos", { query: "hackathon agent" }, () => tools.search_github_repos("hackathon agent")), executeTool("search_dev_articles", { tag: "hackathon" }, () => tools.search_dev_articles("hackathon"))]); } // 4) Synthesize, grounded only in tool evidence.
     const evidence = trunc(JSON.stringify({ hacker_news: hn, github, dev }, null, 1), 7000);
     const answer = await chat("synthesizer", [
       { role: "system", content: "You are Hackathon Scout. Rank opportunities for a solo builder with a $0 budget. Use ONLY the evidence provided. Never invent prizes, deadlines or eligibility: if the evidence does not state them, write 'verify on the linked page'. Use markdown: a short intro, then a numbered list of up to 5 picks. Each pick: bold name with its source link, why it fits, the zero-cost path to enter, and one risk. End with a 'Do first today' line." },
