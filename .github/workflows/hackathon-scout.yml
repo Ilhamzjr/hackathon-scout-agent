@@ -1,0 +1,32 @@
+name: Hackathon Scout (weekly)
+
+# Runs the same evidence script the OpenClaw skill uses, every Monday,
+# and opens an issue with the evidence pack. In OpenClaw, the agent runs
+# the script itself and sends the ranked shortlist to your chat instead.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 1" # Mondays 09:00 WIB
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Gather hackathon evidence
+        run: node skills/hackathon-scout/scripts/scout.mjs > evidence.md
+      - name: Open weekly shortlist issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "🦞 Hackathon Scout — week of $(date -u +%Y-%m-%d)" \
+            --body-file evidence.md
